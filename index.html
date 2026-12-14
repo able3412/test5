@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>가위바위보 마스터 - 인터랙티브 웹 게임</title>
+    <!-- Tailwind CSS 로드 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Tone.js (웹 오디오 효과음 생성을 위한 라이브러리 - 외부 오디오 파일 불필요) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- Google Fonts: Noto Sans KR & Pretendard 스타일 -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        /* 기본 폰트 및 세련된 에메랄드/포레스트 그린 그라데이션 배경 설정 */
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            background: linear-gradient(135deg, #022c22 0%, #064e3b 50%, #022c22 100%);
+            min-height: 100vh;
+            color: #f8fafc;
+            overflow-x: hidden;
+            user-select: none;
+        }
+
+        /* 글래스모피즘 메인 카드 효과 (딥 그린 톤에 맞춘 반투명 유리 질감) */
+        .glass-card {
+            background: rgba(6, 46, 36, 0.78);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(110, 231, 183, 0.18);
+            box-shadow: 0 25px 50px -12px rgba(2, 24, 18, 0.7);
+        }
+
+        /* 가위바위보 흔들림(카운트다운) 애니메이션 */
+        @keyframes shakePlayer {
+            0%, 100% { transform: translateY(0) rotate(0deg); }
+            25% { transform: translateY(-22px) rotate(-12deg); }
+            50% { transform: translateY(0) rotate(0deg); }
+            75% { transform: translateY(-22px) rotate(-12deg); }
+        }
+
+        @keyframes shakeComputer {
+            0%, 100% { transform: translateY(0) rotate(0deg) scaleX(-1); }
+            25% { transform: translateY(-22px) rotate(12deg) scaleX(-1); }
+            50% { transform: translateY(0) rotate(0deg) scaleX(-1); }
+            75% { transform: translateY(-22px) rotate(12deg) scaleX(-1); }
+        }
+
+        .anim-shake-player {
+            animation: shakePlayer 0.5s ease-in-out;
+        }
+
+        .anim-shake-computer {
+            animation: shakeComputer 0.5s ease-in-out;
+        }
+
+        /* 결과 등장 팝업 애니메이션 */
+        @keyframes popIn {
+            0% { transform: scale(0.5); opacity: 0; }
+            70% { transform: scale(1.15); opacity: 1; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+
+        .anim-pop {
+            animation: popIn 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+
+        /* 승리 시 빛나는 골드/라임 글로우 효과 (초록 배경과 대비되도록 강조) */
+        .winner-glow {
+            box-shadow: 0 0 32px rgba(163, 230, 53, 0.55);
+            border-color: rgba(163, 230, 53, 0.85) !important;
+            background: rgba(132, 204, 22, 0.18) !important;
+        }
+
+        /* 패배 시 어두워지는 효과 */
+        .loser-dim {
+            opacity: 0.5;
+            filter: grayscale(45%);
+        }
+
+        /* 선택 버튼 호버 및 클릭 입체 효과 */
+        .choice-btn {
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            box-shadow: 0 6px 0 #022c22, 0 10px 20px rgba(0, 0, 0, 0.35);
+        }
+
+        .choice-btn:hover:not(:disabled) {
+            transform: translateY(-4px);
+            box-shadow: 0 10px 0 #022c22, 0 15px 25px rgba(52, 211, 153, 0.3);
+            border-color: #34d399;
+        }
+
+        .choice-btn:active:not(:disabled) {
+            transform: translateY(3px);
+            box-shadow: 0 2px 0 #022c22, 0 5px 10px rgba(0, 0, 0, 0.35);
+        }
+
+        .choice-btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        /* 컴퓨터 이모지 좌우 반전 (마주보는 느낌) */
+        .mirror-emoji {
+            display: inline-block;
+            transform: scaleX(-1);
+        }
+
+        /* 커스텀 스크롤바 (기록 패널용) */
+        ::-webkit-scrollbar {
+            width: 5px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(2, 44, 34, 0.4);
+            border-radius: 10px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(52, 211, 153, 0.35);
+            border-radius: 10px;
+        }
+    </style>
+</head>
+<body class="flex items-center justify-center p-4 sm:p-6">
+
+    <!-- 메인 게임 컨테이너 카드 -->
+    <main class="glass-card w-full max-w-lg rounded-3xl p-5 sm:p-8 relative overflow-hidden">
+        
+        <!-- 상단/하단 배경 장식 그라데이션 원 (에메랄드 & 라임 포인트) -->
+        <div class="absolute -top-24 -left-24 w-48 h-48 bg-emerald-400/20 rounded-full blur-3xl pointer-events-none"></div>
+        <div class="absolute -bottom-24 -right-24 w-48 h-48 bg-teal-400/20 rounded-full blur-3xl pointer-events-none"></div>
+
+        <!-- 헤더 영역: 타이틀 및 사운드/리셋 컨트롤 -->
+        <header class="flex items-center justify-between mb-6 relative z-10">
+            <div>
+                <span class="text-xs font-bold tracking-wider uppercase text-emerald-300 bg-emerald-400/15 px-2.5 py-1 rounded-full border border-emerald-400/30">
+                    CLASSIC ARCADE
+                </span>
+                <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-white mt-1.5">
+                    가위바위보 대결
+                </h1>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <!-- 효과음 토글 버튼 -->
+                <button id="soundToggleBtn" title="효과음 켜기/끄기"
+                    class="p-2.5 rounded-xl bg-emerald-950/80 hover:bg-emerald-900 text-emerald-200 hover:text-white border border-emerald-800/80 transition-colors">
+                    <span id="soundIcon" class="text-lg">🔊</span>
+                </button>
+                <!-- 게임 초기화 버튼 -->
+                <button id="resetBtn" title="점수 및 기록 초기화"
+                    class="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 hover:text-white border border-rose-500/40 text-sm font-bold transition-all active:scale-95">
+                    <span>🔄</span>
+                    <span>초기화</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- 점수판 & 연승 기록 섹션 -->
+        <section class="grid grid-cols-3 gap-2.5 sm:gap-3 mb-6 relative z-10">
+            <!-- 플레이어 점수 -->
+            <div class="bg-emerald-950/65 border border-emerald-800/70 rounded-2xl p-3 text-center">
+                <p class="text-xs font-medium text-emerald-300 mb-0.5">나 (PLAYER)</p>
+                <p id="playerScore" class="text-2xl sm:text-3xl font-black text-white">0</p>
+            </div>
+
+            <!-- 연승 배지 (현재 연승 / 최고 연승) -->
+            <div class="bg-gradient-to-b from-amber-500/20 to-emerald-950/75 border border-amber-400/35 rounded-2xl p-3 text-center flex flex-col justify-center">
+                <p class="text-xs font-bold text-amber-300 flex items-center justify-center gap-1">
+                    <span>🔥</span> <span id="streakCount">0연승</span>
+                </p>
+                <p class="text-[11px] text-emerald-200/70 mt-1">
+                    최고 기록: <span id="bestStreak" class="text-amber-300 font-bold">0</span>연승
+                </p>
+            </div>
+
+            <!-- 컴퓨터 점수 -->
+            <div class="bg-emerald-950/65 border border-emerald-800/70 rounded-2xl p-3 text-center">
+                <p class="text-xs font-medium text-rose-300 mb-0.5">컴퓨터 (CPU)</p>
+                <p id="computerScore" class="text-2xl sm:text-3xl font-black text-white">0</p>
+            </div>
+        </section>
+
+        <!-- 전적 요약 바 (승 / 무 / 패) -->
+        <div class="flex justify-center gap-4 text-xs text-emerald-200/80 mb-5 bg-emerald-950/45 py-2 px-4 rounded-xl border border-emerald-800/60">
+            <span>총 <strong id="totalGames" class="text-white">0</strong>전</span>
+            <span>•</span>
+            <span class="text-lime-300">승 <strong id="winCount">0</strong></span>
+            <span class="text-emerald-200/80">무 <strong id="drawCount">0</strong></span>
+            <span class="text-rose-300">패 <strong id="lossCount">0</strong></span>
+        </div>
+
+        <!-- 배틀 아레나 (선택 애니메이션 및 대결 화면) -->
+        <section class="bg-emerald-950/55 border border-emerald-800/60 rounded-3xl p-5 sm:p-6 mb-6 relative z-10">
+            <div class="flex items-center justify-between gap-2 sm:gap-4">
+                
+                <!-- 플레이어 디스플레이 카드 -->
+                <div class="flex-1 flex flex-col items-center">
+                    <div id="playerHandBox"
+                        class="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl bg-emerald-900/70 border-2 border-emerald-700/70 flex items-center justify-center text-5xl sm:text-6xl shadow-inner transition-all duration-300">
+                        <span id="playerHandEmoji">✊</span>
+                    </div>
+                    <span id="playerChoiceLabel" class="mt-2.5 text-xs sm:text-sm font-bold text-emerald-100">대기 중</span>
+                </div>
+
+                <!-- 중앙 VS 및 결과 상태 배지 -->
+                <div class="flex flex-col items-center justify-center min-w-[90px] sm:min-w-[110px] text-center">
+                    <div id="vsBadge" class="text-sm font-black tracking-widest text-emerald-400/70 mb-1">VS</div>
+                    <div id="resultBanner"
+                        class="px-3 py-1.5 rounded-xl text-sm sm:text-base font-black bg-emerald-900/80 text-emerald-100 border border-emerald-700/80 transition-all">
+                        선택하세요!
+                    </div>
+                </div>
+
+                <!-- 컴퓨터 디스플레이 카드 -->
+                <div class="flex-1 flex flex-col items-center">
+                    <div id="computerHandBox"
+                        class="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl bg-emerald-900/70 border-2 border-emerald-700/70 flex items-center justify-center text-5xl sm:text-6xl shadow-inner transition-all duration-300">
+                        <span id="computerHandEmoji" class="mirror-emoji">✊</span>
+                    </div>
+                    <span id="computerChoiceLabel" class="mt-2.5 text-xs sm:text-sm font-bold text-emerald-100">대기 중</span>
+                </div>
+
+            </div>
+
+            <!-- 결과 상세 메시지 -->
+            <p id="subMessage" class="text-center text-xs sm:text-sm text-emerald-200/80 mt-4 h-5">
+                아래 버튼을 눌러 컴퓨터와 대결해보세요!
+            </p>
+        </section>
+
+        <!-- 사용자 선택 버튼 영역 (가위, 바위, 보) -->
+        <section class="relative z-10">
+            <div class="grid grid-cols-3 gap-3 sm:gap-4">
+                <!-- 가위 버튼 -->
+                <button type="button" data-choice="scissors"
+                    class="choice-btn group bg-emerald-900/85 hover:bg-emerald-800/90 border-2 border-emerald-700/80 rounded-2xl py-4 px-2 flex flex-col items-center justify-center cursor-pointer">
+                    <span class="text-4xl sm:text-5xl mb-2 group-hover:scale-110 transition-transform">✌️</span>
+                    <span class="text-sm sm:text-base font-extrabold text-white">가위</span>
+                    <span class="text-[10px] text-emerald-300/75 mt-0.5">단축키: 1</span>
+                </button>
+
+                <!-- 바위 버튼 -->
+                <button type="button" data-choice="rock"
+                    class="choice-btn group bg-emerald-900/85 hover:bg-emerald-800/90 border-2 border-emerald-700/80 rounded-2xl py-4 px-2 flex flex-col items-center justify-center cursor-pointer">
+                    <span class="text-4xl sm:text-5xl mb-2 group-hover:scale-110 transition-transform">✊</span>
+                    <span class="text-sm sm:text-base font-extrabold text-white">바위</span>
+                    <span class="text-[10px] text-emerald-300/75 mt-0.5">단축키: 2</span>
+                </button>
+
+                <!-- 보 버튼 -->
+                <button type="button" data-choice="paper"
+                    class="choice-btn group bg-emerald-900/85 hover:bg-emerald-800/90 border-2 border-emerald-700/80 rounded-2xl py-4 px-2 flex flex-col items-center justify-center cursor-pointer">
+                    <span class="text-4xl sm:text-5xl mb-2 group-hover:scale-110 transition-transform">🖐️</span>
+                    <span class="text-sm sm:text-base font-extrabold text-white">보</span>
+                    <span class="text-[10px] text-emerald-300/75 mt-0.5">단축키: 3</span>
+                </button>
+            </div>
+        </section>
+
+        <!-- 최근 전적 히스토리 (최대 5개 표시) -->
+        <section class="mt-6 pt-4 border-t border-emerald-800/70 relative z-10">
+            <div class="flex items-center justify-between mb-2">
+                <span class="text-xs font-bold text-emerald-200/80">최근 대결 기록</span>
+                <span class="text-[11px] text-emerald-300/60">최근 5판</span>
+            </div>
+            <div id="historyList" class="flex items-center gap-2 overflow-x-auto py-1 min-h-[34px]">
+                <span class="text-xs text-emerald-300/60 italic">아직 진행된 대결이 없습니다.</span>
+            </div>
+        </section>
+
+        <!-- 커스텀 초기화 확인 모달 (alert/confirm 대체용) -->
+        <div id="resetModal" class="hidden fixed inset-0 bg-emerald-950/85 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+            <div class="bg-emerald-900 border border-emerald-700 rounded-2xl p-6 max-w-xs w-full text-center shadow-2xl anim-pop">
+                <div class="text-3xl mb-2">⚠️</div>
+                <h3 class="text-lg font-bold text-white mb-1">게임을 초기화할까요?</h3>
+                <p class="text-xs text-emerald-200/80 mb-5">현재 점수와 연승 기록, 최근 전적이 모두 0으로 초기화됩니다.</p>
+                <div class="flex gap-2.5">
+                    <button id="cancelResetBtn"
+                        class="flex-1 py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-700 text-emerald-100 text-sm font-bold transition-colors">
+                        취소
+                    </button>
+                    <button id="confirmResetBtn"
+                        class="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold transition-colors">
+                        초기화
+                    </button>
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <script>
+        /**
+         * 가위바위보 게임 상태 및 로직 관리
+         */
+        (function () {
+            // 게임 선택지 메타 데이터 정의
+            const CHOICES = {
+                scissors: { name: '가위', emoji: '✌️', beats: 'paper' },
+                rock:     { name: '바위', emoji: '✊', beats: 'scissors' },
+                paper:    { name: '보',   emoji: '🖐️', beats: 'rock' }
+            };
+
+            const CHOICE_KEYS = ['scissors', 'rock', 'paper'];
+
+            // 게임 상태 변수
+            let state = {
+                playerScore: 0,
+                computerScore: 0,
+                draws: 0,
+                currentStreak: 0,
+                bestStreak: 0,
+                isAnimating: false,
+                soundEnabled: true,
+                history: [] // { player, computer, result }
+            };
+
+            // DOM 요소 참조
+            const els = {
+                playerScore: document.getElementById('playerScore'),
+                computerScore: document.getElementById('computerScore'),
+                streakCount: document.getElementById('streakCount'),
+                bestStreak: document.getElementById('bestStreak'),
+                totalGames: document.getElementById('totalGames'),
+                winCount: document.getElementById('winCount'),
+                drawCount: document.getElementById('drawCount'),
+                lossCount: document.getElementById('lossCount'),
+                playerHandBox: document.getElementById('playerHandBox'),
+                computerHandBox: document.getElementById('computerHandBox'),
+                playerHandEmoji: document.getElementById('playerHandEmoji'),
+                computerHandEmoji: document.getElementById('computerHandEmoji'),
+                playerChoiceLabel: document.getElementById('playerChoiceLabel'),
+                computerChoiceLabel: document.getElementById('computerChoiceLabel'),
+                resultBanner: document.getElementById('resultBanner'),
+                subMessage: document.getElementById('subMessage'),
+                choiceButtons: document.querySelectorAll('.choice-btn'),
+                historyList: document.getElementById('historyList'),
+                soundToggleBtn: document.getElementById('soundToggleBtn'),
+                soundIcon: document.getElementById('soundIcon'),
+                resetBtn: document.getElementById('resetBtn'),
+                resetModal: document.getElementById('resetModal'),
+                cancelResetBtn: document.getElementById('cancelResetBtn'),
+                confirmResetBtn: document.getElementById('confirmResetBtn')
+            };
+
+            // Tone.js 신디사이저 효과음 (외부 사운드 파일 없이 깔끔한 효과음 생성)
+            let synth = null;
+            function playSound(type) {
+                if (!state.soundEnabled) return;
+                try {
+                    if (typeof Tone !== 'undefined') {
+                        if (Tone.context.state !== 'running') {
+                            Tone.start();
+                        }
+                        if (!synth) {
+                            synth = new Tone.PolySynth(Tone.Synth).toDestination();
+                            synth.volume.value = -10;
+                        }
+                        const now = Tone.now();
+                        if (type === 'click') {
+                            synth.triggerAttackRelease('C5', '32n', now);
+                        } else if (type === 'win') {
+                            synth.triggerAttackRelease(['C5', 'E5', 'G5'], '16n', now);
+                            synth.triggerAttackRelease('C6', '8n', now + 0.12);
+                        } else if (type === 'lose') {
+                            synth.triggerAttackRelease('E4', '16n', now);
+                            synth.triggerAttackRelease('C4', '8n', now + 0.12);
+                        } else if (type === 'draw') {
+                            synth.triggerAttackRelease(['G4', 'G4'], '16n', now);
+                        }
+                    }
+                } catch (e) {
+                    // 오디오 컨텍스트 제한 환경에서도 게임이 중단되지 않도록 예외 처리
+                }
+            }
+
+            // 로컬 스토리지에서 최고 연승 기록 불러오기
+            function loadSavedStats() {
+                try {
+                    const savedBest = localStorage.getItem('rps_best_streak');
+                    if (savedBest) {
+                        state.bestStreak = parseInt(savedBest, 10) || 0;
+                        els.bestStreak.textContent = state.bestStreak;
+                    }
+                } catch (e) {
+                    // 스토리지 접근 불가 시 무시
+                }
+            }
+
+            // 최고 연승 기록 저장
+            function saveBestStreak() {
+                try {
+                    localStorage.setItem('rps_best_streak', String(state.bestStreak));
+                } catch (e) {
+                    // 무시
+                }
+            }
+
+            // 컴퓨터의 무작위 선택 반환
+            function getComputerChoice() {
+                const randomIndex = Math.floor(Math.random() * CHOICE_KEYS.length);
+                return CHOICE_KEYS[randomIndex];
+            }
+
+            // 승패 판정 함수
+            function determineWinner(playerChoice, computerChoice) {
+                if (playerChoice === computerChoice) {
+                    return 'draw';
+                }
+                if (CHOICES[playerChoice].beats === computerChoice) {
+                    return 'win';
+                }
+                return 'lose';
+            }
+
+            // 라운드 실행 (애니메이션 포함)
+            function playRound(playerChoice) {
+                if (state.isAnimating) return;
+                state.isAnimating = true;
+                setButtonsDisabled(true);
+                playSound('click');
+
+                // 이전 결과 스타일 초기화 및 흔들림 준비 (주먹 모양으로 시작)
+                resetArenaStyles();
+                els.playerHandEmoji.textContent = '✊';
+                els.computerHandEmoji.textContent = '✊';
+                els.playerChoiceLabel.textContent = '가위... 바위...';
+                els.computerChoiceLabel.textContent = '가위... 바위...';
+                
+                els.resultBanner.textContent = '대결 중...';
+                els.resultBanner.className = 'px-3 py-1.5 rounded-xl text-sm sm:text-base font-black bg-emerald-400/20 text-emerald-200 border border-emerald-400/40';
+                els.subMessage.textContent = '과연 승자는 누구일까요?!';
+
+                // 흔들림 애니메이션 트리거
+                els.playerHandEmoji.classList.remove('anim-shake-player');
+                els.computerHandEmoji.classList.remove('anim-shake-computer');
+                void els.playerHandEmoji.offsetWidth; // 리플로우 강제 발생
+                els.playerHandEmoji.classList.add('anim-shake-player');
+                els.computerHandEmoji.classList.add('anim-shake-computer');
+
+                // 0.5초 후 결과 공개
+                setTimeout(() => {
+                    const computerChoice = getComputerChoice();
+                    const result = determineWinner(playerChoice, computerChoice);
+
+                    // 애니메이션 클래스 제거 후 실제 선택 이모지 표시
+                    els.playerHandEmoji.classList.remove('anim-shake-player');
+                    els.computerHandEmoji.classList.remove('anim-shake-computer');
+
+                    els.playerHandEmoji.textContent = CHOICES[playerChoice].emoji;
+                    els.computerHandEmoji.textContent = CHOICES[computerChoice].emoji;
+                    els.playerChoiceLabel.textContent = CHOICES[playerChoice].name;
+                    els.computerChoiceLabel.textContent = CHOICES[computerChoice].name;
+
+                    // 결과에 따른 상태 및 UI 업데이트
+                    updateGameState(playerChoice, computerChoice, result);
+                    renderScoreboard();
+                    renderResultUI(playerChoice, computerChoice, result);
+                    renderHistory();
+
+                    state.isAnimating = false;
+                    setButtonsDisabled(false);
+                }, 500);
+            }
+
+            // 게임 상태 데이터 갱신
+            function updateGameState(playerChoice, computerChoice, result) {
+                if (result === 'win') {
+                    state.playerScore++;
+                    state.currentStreak++;
+                    if (state.currentStreak > state.bestStreak) {
+                        state.bestStreak = state.currentStreak;
+                        saveBestStreak();
+                    }
+                    playSound('win');
+                } else if (result === 'lose') {
+                    state.computerScore++;
+                    state.currentStreak = 0; // 패배 시 연승 초기화
+                    playSound('lose');
+                } else {
+                    state.draws++;
+                    // 무승부 시에는 연승 유지 (긴장감 유지)
+                    playSound('draw');
+                }
+
+                // 최근 기록 앞에 추가 (최대 5개 유지)
+                state.history.unshift({
+                    player: CHOICES[playerChoice].emoji,
+                    computer: CHOICES[computerChoice].emoji,
+                    result: result
+                });
+                if (state.history.length > 5) {
+                    state.history.pop();
+                }
+            }
+
+            // 점수판 및 연승 UI 렌더링
+            function renderScoreboard() {
+                els.playerScore.textContent = state.playerScore;
+                els.computerScore.textContent = state.computerScore;
+                els.streakCount.textContent = `${state.currentStreak}연승`;
+                els.bestStreak.textContent = state.bestStreak;
+
+                const total = state.playerScore + state.computerScore + state.draws;
+                els.totalGames.textContent = total;
+                els.winCount.textContent = state.playerScore;
+                els.drawCount.textContent = state.draws;
+                els.lossCount.textContent = state.computerScore;
+            }
+
+            // 승/무/패 시각적 결과 UI 렌더링
+            function renderResultUI(playerChoice, computerChoice, result) {
+                const pName = CHOICES[playerChoice].name;
+                const cName = CHOICES[computerChoice].name;
+
+                els.resultBanner.classList.remove('anim-pop');
+                void els.resultBanner.offsetWidth;
+                els.resultBanner.classList.add('anim-pop');
+
+                if (result === 'win') {
+                    els.resultBanner.textContent = '🎉 승리!';
+                    els.resultBanner.className = 'px-3.5 py-1.5 rounded-xl text-sm sm:text-base font-black bg-lime-400/25 text-lime-200 border border-lime-400/60 anim-pop';
+                    els.subMessage.innerHTML = `<span class="text-lime-300 font-bold">${pName}</span>(으)로 컴퓨터의 <span class="text-emerald-100">${cName}</span>을(를) 이겼습니다!`;
+                    els.playerHandBox.classList.add('winner-glow');
+                    els.computerHandBox.classList.add('loser-dim');
+                } else if (result === 'lose') {
+                    els.resultBanner.textContent = '😭 패배!';
+                    els.resultBanner.className = 'px-3.5 py-1.5 rounded-xl text-sm sm:text-base font-black bg-rose-500/25 text-rose-200 border border-rose-400/60 anim-pop';
+                    els.subMessage.innerHTML = `컴퓨터의 <span class="text-rose-300 font-bold">${cName}</span>에 <span class="text-emerald-100">${pName}</span>이(가) 졌습니다.`;
+                    els.computerHandBox.classList.add('winner-glow');
+                    els.playerHandBox.classList.add('loser-dim');
+                } else {
+                    els.resultBanner.textContent = '🤝 무승부';
+                    els.resultBanner.className = 'px-3.5 py-1.5 rounded-xl text-sm sm:text-base font-black bg-amber-400/25 text-amber-200 border border-amber-400/60 anim-pop';
+                    els.subMessage.innerHTML = `둘 다 <span class="text-amber-300 font-bold">${pName}</span>을(를) 내어 비겼습니다!`;
+                }
+            }
+
+            // 최근 대결 기록 배지 렌더링
+            function renderHistory() {
+                if (state.history.length === 0) {
+                    els.historyList.innerHTML = '<span class="text-xs text-emerald-300/60 italic">아직 진행된 대결이 없습니다.</span>';
+                    return;
+                }
+
+                els.historyList.innerHTML = state.history.map((item) => {
+                    let badgeStyle = 'bg-emerald-900/70 border-emerald-700/70 text-emerald-100';
+                    let tagText = '무';
+                    if (item.result === 'win') {
+                        badgeStyle = 'bg-lime-400/20 border-lime-400/50 text-lime-200';
+                        tagText = '승';
+                    } else if (item.result === 'lose') {
+                        badgeStyle = 'bg-rose-500/20 border-rose-400/50 text-rose-200';
+                        tagText = '패';
+                    }
+
+                    return `
+                        <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs shrink-0 ${badgeStyle}">
+                            <span>${item.player}</span>
+                            <span class="text-[10px] opacity-60">vs</span>
+                            <span>${item.computer}</span>
+                            <span class="font-bold ml-0.5">${tagText}</span>
+                        </div>
+                    `;
+                }).join('');
+            }
+
+            // 아레나 박스 스타일 초기화
+            function resetArenaStyles() {
+                els.playerHandBox.classList.remove('winner-glow', 'loser-dim');
+                els.computerHandBox.classList.remove('winner-glow', 'loser-dim');
+            }
+
+            // 버튼 활성화/비활성화 토글
+            function setButtonsDisabled(disabled) {
+                els.choiceButtons.forEach(btn => {
+                    btn.disabled = disabled;
+                });
+            }
+
+            // 전체 게임 초기화 실행
+            function resetGame() {
+                state.playerScore = 0;
+                state.computerScore = 0;
+                state.draws = 0;
+                state.currentStreak = 0;
+                state.bestStreak = 0;
+                state.history = [];
+                saveBestStreak();
+
+                resetArenaStyles();
+                els.playerHandEmoji.textContent = '✊';
+                els.computerHandEmoji.textContent = '✊';
+                els.playerChoiceLabel.textContent = '대기 중';
+                els.computerChoiceLabel.textContent = '대기 중';
+                els.resultBanner.textContent = '선택하세요!';
+                els.resultBanner.className = 'px-3 py-1.5 rounded-xl text-sm sm:text-base font-black bg-emerald-900/80 text-emerald-100 border border-emerald-700/80';
+                els.subMessage.textContent = '게임이 초기화되었습니다. 다시 도전해보세요!';
+
+                renderScoreboard();
+                renderHistory();
+                playSound('click');
+            }
+
+            // 이벤트 리스너 등록
+            function initEventListeners() {
+                // 가위, 바위, 보 버튼 클릭
+                els.choiceButtons.forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        const choice = btn.getAttribute('data-choice');
+                        if (choice && CHOICES[choice]) {
+                            playRound(choice);
+                        }
+                    });
+                });
+
+                // 키보드 단축키 지원 (1: 가위, 2: 바위, 3: 보)
+                document.addEventListener('keydown', (e) => {
+                    if (!els.resetModal.classList.contains('hidden')) return;
+                    if (e.key === '1') playRound('scissors');
+                    else if (e.key === '2') playRound('rock');
+                    else if (e.key === '3') playRound('paper');
+                });
+
+                // 효과음 켜기/끄기 버튼
+                els.soundToggleBtn.addEventListener('click', () => {
+                    state.soundEnabled = !state.soundEnabled;
+                    els.soundIcon.textContent = state.soundEnabled ? '🔊' : '🔇';
+                    if (state.soundEnabled) playSound('click');
+                });
+
+                // 초기화 모달 열기/닫기
+                els.resetBtn.addEventListener('click', () => {
+                    els.resetModal.classList.remove('hidden');
+                });
+
+                els.cancelResetBtn.addEventListener('click', () => {
+                    els.resetModal.classList.add('hidden');
+                });
+
+                els.confirmResetBtn.addEventListener('click', () => {
+                    els.resetModal.classList.add('hidden');
+                    resetGame();
+                });
+
+                // 모달 배경 클릭 시 닫기
+                els.resetModal.addEventListener('click', (e) => {
+                    if (e.target === els.resetModal) {
+                        els.resetModal.classList.add('hidden');
+                    }
+                });
+            }
+
+            // 초기화 실행
+            loadSavedStats();
+            initEventListeners();
+        })();
+    </script>
+</body>
+</html>
